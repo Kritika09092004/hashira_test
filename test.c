@@ -1,7 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
 // Convert string number (value) in given base to decimal
 long long convertToDecimal(const char* value, int base) {
@@ -17,67 +16,72 @@ long long convertToDecimal(const char* value, int base) {
             printf("Invalid character in number: %c\n", c);
             exit(1);
         }
-
         result = result * base + digit;
     }
     return result;
 }
 
-// Process one JSON file
-void processFile(const char *filename, int alpha) {
-    FILE *file = fopen(filename, "r");
-    if (!file) {
-        printf("Could not open %s\n", filename);
-        return;
+// Extract base and value from JSON entry like "  "1": { "base": "10", "value": "123" }"
+void extractBaseValue(const char* buffer, const char* key, int* base, char* valueStr) {
+    char search[10];
+    sprintf(search, "\"%s\"", key);  // e.g. "1"
+    char* pos = strstr(buffer, search);
+    if (!pos) {
+        printf("Key %s not found\n", key);
+        exit(1);
     }
+    sscanf(pos, " \"%*[^\"]\" : { \"base\" : \"%d\" , \"value\" : \"%[^\"]\" ", base, valueStr);
+}
 
-    char buffer[4096];
-    fread(buffer, 1, sizeof(buffer), file);
-    fclose(file);
+// Solve quadratic using Lagrange interpolation with 3 points
+void lagrangeInterpolation(int x[], long long y[], double* a, double* b, double* c) {
+    double x1 = x[0], x2 = x[1], x3 = x[2];
+    double y1 = y[0], y2 = y[1], y3 = y[2];
 
-    // Extract base and value (just take "2" entry for example)
-    char baseStr[20], valueStr[200];
-    if (sscanf(buffer, " { \"keys\": { \"n\": %*d , \"k\": %*d }, \"2\": { \"base\": \"%[^\"]\", \"value\": \"%[^\"]\" }", baseStr, valueStr) < 2) {
-        printf("Failed to parse JSON in %s\n", filename);
-        return;
-    }
+    *a = ( y1/((x1-x2)*(x1-x3)) +
+           y2/((x2-x1)*(x2-x3)) +
+           y3/((x3-x1)*(x3-x2)) );
 
-    int base = atoi(baseStr);
-    long long beta = convertToDecimal(valueStr, base);
+    *b = ( -(y1*(x2+x3))/((x1-x2)*(x1-x3)) 
+         - (y2*(x1+x3))/((x2-x1)*(x2-x3)) 
+         - (y3*(x1+x2))/((x3-x1)*(x3-x2)) );
 
-    // Quadratic coefficients
-    int a = 1;
-    int b = -(alpha + beta);
-    long long c = (long long)alpha * beta;
-
-    printf("\n=== Processing file: %s ===\n", filename);
-    printf("Given root (alpha) = %d\n", alpha);
-    printf("Other root (beta from JSON, base %d = %s) = %lld\n", base, valueStr, beta);
-    printf("Quadratic equation: %dx^2 + (%d)x + (%lld) = 0\n", a, b, c);
-
-    // Discriminant method
-    long long D = (long long)b * b - 4 * a * c;
-    printf("Discriminant (D) = %lld\n", D);
-
-    if (D > 0) {
-        double r1 = (-b + sqrt(D)) / (2.0 * a);
-        double r2 = (-b - sqrt(D)) / (2.0 * a);
-        printf("Roots (real & distinct): %.2f , %.2f\n", r1, r2);
-    } else if (D == 0) {
-        double r = -b / (2.0 * a);
-        printf("Roots (real & equal): %.2f\n", r);
-    } else {
-        double real = -b / (2.0 * a);
-        double imag = sqrt(-D) / (2.0 * a);
-        printf("Roots (complex): %.2f + %.2fi , %.2f - %.2fi\n", real, imag, real, imag);
-    }
+    *c = ( y1*(x2*x3)/((x1-x2)*(x1-x3)) +
+           y2*(x1*x3)/((x2-x1)*(x2-x3)) +
+           y3*(x1*x2)/((x3-x1)*(x3-x2)) );
 }
 
 int main() {
-    int alpha = 2; // given root
+    char *files[] = {"cJSON.json", "c1JSON.json"};
+    for (int f = 0; f < 2; f++) {
+        FILE* file = fopen(files[f], "r");
+        if (!file) {
+            printf("Could not open %s\n", files[f]);
+            continue;
+        }
 
-    processFile("cJSON.json", alpha);
-    processFile("c1JSON.json", alpha);
+        char buffer[8192];
+        fread(buffer, 1, sizeof(buffer), file);
+        fclose(file);
+
+        int x[3] = {1, 2, 3};
+        long long y[3];
+        char valueStr[200];
+        int base;
+
+        for (int i = 0; i < 3; i++) {
+            char key[5];
+            sprintf(key, "%d", x[i]);
+            extractBaseValue(buffer, key, &base, valueStr);
+            y[i] = convertToDecimal(valueStr, base);
+        }
+
+        double a, b, c;
+        lagrangeInterpolation(x, y, &a, &b, &c);
+
+        // Print only constant term
+        printf("From %s => c = %.2f\n", files[f], c);
+    }
 
     return 0;
 }
